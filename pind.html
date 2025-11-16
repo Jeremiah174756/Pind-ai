@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pind - Super Smart AI Chatbot</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --pind-blue: #0A74DA;
+            --pind-light: #E0F2FE;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9; /* Light gray background */
+        }
+        .chat-container {
+            max-width: 600px;
+            height: 85vh; /* Responsive height */
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+        }
+        .message-box {
+            max-width: 85%; /* Keep messages from stretching too wide */
+            border-radius: 0; /* All corners are sharp */
+            padding: 0.75rem 1rem;
+            word-wrap: break-word;
+        }
+        /* Style for user messages */
+        .user-message {
+            background-color: var(--pind-blue);
+            color: white;
+        }
+        /* Style for Pind messages */
+        .ai-message {
+            background-color: white;
+            color: #1f2937;
+            border: 1px solid #e2e8f0;
+        }
+        .loading-dot {
+            animation: pulse 1s infinite;
+        }
+        .loading-dot:nth-child(2) { animation-delay: 0.2s; }
+        .loading-dot:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes pulse {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <!-- Chat Container - Sharp corners -->
+    <div class="chat-container bg-white flex flex-col overflow-hidden">
+
+        <!-- Chat Header -->
+        <header class="bg-white border-b border-gray-200 p-4 flex items-center justify-between shadow-sm">
+            <div class="flex items-center">
+                <!-- Pind Avatar - Sharp corners (w/o rounded-full) -->
+                <div class="w-10 h-10 bg-[var(--pind-blue)] flex items-center justify-center text-white font-bold text-xl mr-3">
+                    P
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-gray-900">Pind AI</h1>
+                    <p class="text-sm text-green-500 font-medium">Online (Super Smart)</p>
+                </div>
+            </div>
+            <!-- Language Selector -->
+            <div class="text-sm">
+                <select id="language-select" class="border border-gray-300 p-2 text-gray-700 bg-white rounded-none">
+                    <!-- Options populated by JS -->
+                </select>
+            </div>
+        </header>
+
+        <!-- Messages Area -->
+        <main id="messages-container" class="flex-1 overflow-y-auto p-4 space-y-4">
+            <!-- Initial Welcome Message from Pind -->
+            <div class="flex justify-start">
+                <div class="ai-message message-box">
+                    <p>Hello! I'm Pind, your super smart AI assistant. How can I help you today?</p>
+                </div>
+            </div>
+        </main>
+
+        <!-- Input Area -->
+        <footer class="p-4 border-t border-gray-200 bg-white">
+            <div class="flex items-center">
+                <input
+                    type="text"
+                    id="user-input"
+                    placeholder="Ask Pind anything..."
+                    class="flex-1 p-3 border border-gray-300 focus:ring-2 focus:ring-[var(--pind-blue)] focus:border-[var(--pind-blue)] text-gray-800 transition duration-150"
+                    onkeydown="if(event.key === 'Enter') sendMessage()"
+                    autocomplete="off"
+                >
+                <button
+                    id="send-button"
+                    onclick="sendMessage()"
+                    class="bg-[var(--pind-blue)] hover:bg-blue-700 text-white font-semibold p-3 transition duration-300 ease-in-out flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-6 h-6 transform rotate-90">
+                        <path d="M3.478 2.405a.75.75 0 0 0-.926.94l2.432 7.917H3.75a.75.75 0 0 0-.75.75v6.75a.75.75 0 0 0 1.085.67L17.25 12l-13.997 7.5a.75.75 0 0 0-1.085.67v6.75a.75.75 0 0 0 1.085.67L20.25 13.125a.75.75 0 0 0 0-1.25L5.61 3.25a.75.75 0 0 0-.926-.94Z" />
+                    </svg>
+                </button>
+            </div>
+        </footer>
+
+    </div>
+
+    <script>
+        const apiKey = ""; // API Key for Google Generative Language API
+        const modelName = "gemini-2.5-flash-preview-09-2025";
+        const messagesContainer = document.getElementById('messages-container');
+        const userInput = document.getElementById('user-input');
+        const sendButton = document.getElementById('send-button');
+        let isProcessing = false;
+
+        // Languages supported by the model (or common language codes)
+        const languages = {
+            'en-US': 'English (Default)',
+            'es-ES': 'Spanish',
+            'fr-FR': 'French',
+            'de-DE': 'German',
+            'ja-JP': 'Japanese',
+            'ko-KR': 'Korean',
+            'pt-BR': 'Portuguese (Brazil)',
+            'ru-RU': 'Russian',
+            'zh-CN': 'Chinese (Simplified)',
+            'ar-EG': 'Arabic',
+            'hi-IN': 'Hindi',
+            'it-IT': 'Italian',
+            'th-TH': 'Thai',
+            'tr-TR': 'Turkish',
+            'vi-VN': 'Vietnamese',
+            'pl-PL': 'Polish',
+        };
+        let selectedLanguageCode = 'en-US';
+
+        // Utility to display messages
+        function displayMessage(text, sender, sources = []) {
+            const messageDiv = document.createElement('div');
+            messageDiv.classList.add('flex', sender === 'user' ? 'justify-end' : 'justify-start');
+
+            const messageBox = document.createElement('div');
+            messageBox.classList.add('message-box', sender === 'user' ? 'user-message' : 'ai-message');
+            
+            // Simple markdown-style line breaks
+            let formattedText = text.replace(/\n/g, '<br>');
+
+            messageBox.innerHTML = `<p>${formattedText}</p>`;
+
+            if (sources.length > 0) {
+                const sourcesList = sources.map((s, index) => 
+                    `<li class="text-xs text-blue-600 truncate"><a href="${s.uri}" target="_blank" title="${s.title || 'Source'}" class="hover:underline">${s.title || 'Source ' + (index + 1)}</a></li>`
+                ).join('');
+                messageBox.innerHTML += `
+                    <div class="mt-2 pt-2 border-t border-gray-200">
+                        <p class="text-[10px] font-semibold text-gray-500 mb-1">Grounded Sources:</p>
+                        <ul class="list-none space-y-0.5 ml-0">${sourcesList}</ul>
+                    </div>
+                `;
+            }
+
+            messageDiv.appendChild(messageBox);
+            messagesContainer.appendChild(messageDiv);
+            
+            // Scroll to the bottom
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // Display typing/loading indicator
+        function showLoadingIndicator() {
+            const loadingHtml = `
+                <div class="flex justify-start" id="loading-indicator">
+                    <div class="ai-message message-box bg-white">
+                        <div class="flex space-x-1">
+                            <!-- Loading dots are now small squares (rounded-none) -->
+                            <span class="loading-dot w-2 h-2 bg-[var(--pind-blue)] rounded-none"></span>
+                            <span class="loading-dot w-2 h-2 bg-[var(--pind-blue)] rounded-none"></span>
+                            <span class="loading-dot w-2 h-2 bg-[var(--pind-blue)] rounded-none"></span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            messagesContainer.insertAdjacentHTML('beforeend', loadingHtml);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // Remove typing/loading indicator
+        function hideLoadingIndicator() {
+            const indicator = document.getElementById('loading-indicator');
+            if (indicator) {
+                indicator.remove();
+            }
+        }
+
+        // Function to call the Gemini API with Google Search grounding
+        async function fetchGeminiResponse(prompt) {
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+            
+            // Update the system prompt to include the language instruction
+            const systemPrompt = `You are Pind, a super smart and helpful AI assistant. You must use the provided Google Search results to ground your response, making your answers current and accurate. Keep your responses concise and friendly. Your responses MUST be in the language corresponding to the code: ${selectedLanguageCode}. Do not mention your persona or the language instruction in the response.`;
+
+
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                tools: [{ "google_search": {} }], // Enable search grounding
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+                config: {
+                    // Prevent model from generating overly long responses
+                    maxOutputTokens: 1024,
+                }
+            };
+
+            let response = null;
+            let attempts = 0;
+            const MAX_RETRIES = 3;
+
+            while (attempts < MAX_RETRIES) {
+                try {
+                    const fetchResponse = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    response = await fetchResponse.json();
+
+                    if (response.error) {
+                        console.error('API Error:', response.error.message);
+                        throw new Error(response.error.message);
+                    }
+                    
+                    // Success, break the loop
+                    break; 
+
+                } catch (error) {
+                    attempts++;
+                    console.warn(`Attempt ${attempts} failed: ${error.message}. Retrying...`);
+                    if (attempts < MAX_RETRIES) {
+                        const delay = Math.pow(2, attempts) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    } else {
+                        // All retries failed
+                        throw new Error("Failed to connect to the AI after multiple retries. Check console for details.");
+                    }
+                }
+            }
+            
+            return response;
+        }
+
+        // Main function to handle user sending a message
+        async function sendMessage() {
+            if (isProcessing) return;
+
+            const text = userInput.value.trim();
+            if (text === "") return;
+
+            // 1. Display user message
+            displayMessage(text, 'user');
+            userInput.value = '';
+            
+            // 2. Set processing state and show loading
+            isProcessing = true;
+            sendButton.disabled = true;
+            userInput.disabled = true;
+            showLoadingIndicator();
+
+            try {
+                // 3. Get response from Gemini
+                const response = await fetchGeminiResponse(text);
+                
+                hideLoadingIndicator();
+
+                const candidate = response.candidates?.[0];
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    const aiText = candidate.content.parts[0].text;
+                    let sources = [];
+                    
+                    // Extract grounding sources
+                    const groundingMetadata = candidate.groundingMetadata;
+                    if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                        sources = groundingMetadata.groundingAttributions
+                            .map(attribution => ({
+                                uri: attribution.web?.uri,
+                                title: attribution.web?.title,
+                            }))
+                            .filter(source => source.uri && source.title);
+                    }
+
+                    // 4. Display AI message and sources
+                    displayMessage(aiText, 'ai', sources);
+                } else {
+                     // Handle case where model returns no text (e.g., blocked content)
+                    displayMessage("Sorry, I couldn't generate a response for that query. Please try asking something else.", 'ai');
+                }
+
+            } catch (error) {
+                hideLoadingIndicator();
+                console.error("Chat error:", error);
+                // 5. Display error message to the user
+                displayMessage(`An error occurred: ${error.message}. Please check your API key and network connection.`, 'ai');
+            } finally {
+                // 6. Reset processing state
+                isProcessing = false;
+                sendButton.disabled = false;
+                userInput.disabled = false;
+                userInput.focus();
+            }
+        }
+
+        // Function to initialize the language selector
+        function initializeLanguageSelector() {
+            const selector = document.getElementById('language-select');
+            if (!selector) return;
+
+            // Populate options
+            for (const code in languages) {
+                const option = document.createElement('option');
+                option.value = code;
+                option.textContent = languages[code];
+                selector.appendChild(option);
+            }
+            
+            // Set up event listener
+            selector.addEventListener('change', (event) => {
+                selectedLanguageCode = event.target.value;
+                const languageName = languages[selectedLanguageCode] || selectedLanguageCode;
+                displayMessage(`Language set to ${languageName}. Try asking me a question in that language!`, 'ai');
+            });
+        }
+
+        // Initialize the language selector when the window loads
+        window.onload = initializeLanguageSelector;
+    </script>
+</body>
+</html>
